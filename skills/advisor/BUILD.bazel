@@ -1,0 +1,4 @@
+exports_files(
+    ["scripts/consult.py"],
+    visibility = ["//codex-rs/core:__pkg__"],
+)

@@ -60,6 +60,8 @@ use crate::tools::registry::ToolExposure;
 use crate::tools::registry::ToolRegistry;
 use crate::tools::router::ToolRouter;
 use crate::tools::tool_namespaces_info::collect_tool_namespaces_info;
+use codex_config::ConfigLayerSource;
+use codex_config::advisor::AdvisorModel;
 use codex_connectors::apps_config_from_layer_stack;
 use codex_extension_api::ExtensionData;
 use codex_features::Feature;
@@ -1413,12 +1415,28 @@ fn add_core_utility_tools(context: &CoreToolPlanContext<'_>, registry: &mut Tool
 
     if !turn_context.session_source.is_non_root_agent()
         && let Some(model) = turn_context.config.advisor_model.as_deref()
-        && model != "off"
-        && model != context.model_info.slug
-        && turn_context
-            .available_models
-            .iter()
-            .any(|preset| preset.show_in_picker && preset.model == model)
+        && match AdvisorModel::parse(model) {
+            Some(AdvisorModel::Native(model)) => {
+                model != context.model_info.slug
+                    && turn_context
+                        .available_models
+                        .iter()
+                        .any(|preset| preset.show_in_picker && preset.model == model)
+            }
+            Some(AdvisorModel::External(..)) => {
+                // A project setting cannot opt in to sharing briefs with an external provider.
+                !turn_context.root_capabilities_restricted
+                    && !turn_context
+                        .config
+                        .config_layer_stack
+                        .layers_high_to_low()
+                        .find(|layer| layer.config.get("advisor_model").is_some())
+                        .is_some_and(|layer| {
+                            matches!(layer.name, ConfigLayerSource::Project { .. })
+                        })
+            }
+            _ => false,
+        }
     {
         registry.add_with_exposure(
             crate::tools::handlers::advisor::AdvisorHandler::new(model.to_string()),

@@ -16,20 +16,45 @@ Open a new chat after installation. Use the skill to request a second opinion.
 $advisor Challenge the riskiest assumption in my plan before I implement it.
 ```
 
-With stock Codex, the skill asks a separate subagent for advice when the client supports model selection for subagents. The subagent inherits the parent chat's permissions. [Skill instructions](./skills/advisor/SKILL.md)
+With stock Codex, the skill can ask a Codex subagent or call the Gemini or Claude API. A Codex subagent inherits the parent chat's permissions. [Skill instructions](./skills/advisor/SKILL.md)
 
 ### Set defaults for the skill
 
-The `advisor-v0.1.0` tag predates this setting. To install the skill from this checkout, copy `skills/advisor` into `$CODEX_HOME/skills` or `~/.codex/skills`.
+The `advisor-v0.1.0` tag predates configurable defaults and direct API support. To install the current skill, copy the entire `skills/advisor` directory from this checkout into `$CODEX_HOME/skills` or `~/.codex/skills`.
 
-Create `~/.codex/advisor.toml` with either or both settings. If you set `CODEX_HOME`, create `advisor.toml` there.
+Create `~/.codex/advisor.toml` and set the values you want to override. If you set `CODEX_HOME`, create `advisor.toml` there.
 
 ```toml
 model = "gpt-6.1-terra"
 reasoning_effort = "low"
+timeout_seconds = 180
 ```
 
-Choose a model that your client and account support for subagents and an effort that the model supports. The model must differ from your main model. To override either default for one consultation, specify it in the `$advisor` request. The file applies to the skill's subagent workflow. The native CLI uses its own settings. [Advisor commands](./docs/slash_commands.md#advisor)
+For a Codex subagent, choose a model different from your main model and a reasoning effort your client and account support. `timeout_seconds` defaults to 180 seconds. Set it to `0` to wait without a skill deadline. Client and provider limits still apply. To override a default for one consultation, specify it in the `$advisor` request. If the native `advisor` tool is available, the skill uses its CLI configuration. [Native CLI settings](./docs/slash_commands.md#advisor)
+
+### Use Gemini or Claude
+
+Run these commands from this checkout to install the official SDKs in a dedicated Python environment. Native Codex models use your existing Codex sign-in and work without this environment.
+
+```sh
+advisor_home="${CODEX_HOME:-$HOME/.codex}"
+uv venv --allow-existing --python 3.12 "$advisor_home/advisor-runtime"
+uv pip install --python "$advisor_home/advisor-runtime/bin/python" \
+  -r skills/advisor/scripts/requirements.txt
+```
+
+On Windows, use `advisor-runtime/Scripts/python.exe` as the interpreter path. Set `GEMINI_API_KEY` for the Gemini Developer API or `ANTHROPIC_API_KEY` for the Claude API in the environment that launches Codex. Provider API billing applies. [Gemini API keys](https://ai.google.dev/gemini-api/docs/api-key) · [Claude API keys](https://platform.claude.com/docs/en/api/overview)
+
+For stock Codex, set `model` in `advisor.toml` to `"gemini:gemini-3.5-flash-lite"` or `"claude:claude-sonnet-5-5"`. Replace the ID after `:` with any supported text model available to your API key. Invoke `$advisor` as usual. [Gemini models](https://ai.google.dev/gemini-api/docs/models) · [Claude models](https://platform.claude.com/docs/en/models/overview)
+
+For native `/advisor` with direct API support, build the current checkout.
+
+```sh
+(cd codex-rs && cargo build -p codex-cli --bin codex)
+./codex-rs/target/debug/codex --no-daemon
+```
+
+Enter `/advisor gemini:gemini-3.5-flash-lite` or `/advisor claude:claude-sonnet-5-5`. The CLI embeds the Python runner and uses the SDK environment installed above. [Advisor commands](./docs/slash_commands.md#advisor)
 
 ## Install the CLI on an Apple Silicon Mac
 

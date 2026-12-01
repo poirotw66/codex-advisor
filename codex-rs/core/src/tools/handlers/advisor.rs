@@ -1,4 +1,5 @@
 use crate::function_tool::FunctionCallError;
+use crate::session::advisor::external;
 use crate::tools::context::FunctionToolOutput;
 use crate::tools::context::ToolInvocation;
 use crate::tools::context::ToolPayload;
@@ -6,6 +7,7 @@ use crate::tools::context::boxed_tool_output;
 use crate::tools::handlers::parse_arguments;
 use crate::tools::registry::CoreToolRuntime;
 use crate::tools::registry::ToolExecutor;
+use codex_config::advisor::AdvisorModel;
 use codex_tools::JsonSchema;
 use codex_tools::ResponsesApiTool;
 use codex_tools::ToolName;
@@ -15,7 +17,7 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 const MAX_BRIEF_BYTES: usize = 16 * 1024;
-const CONSULTATION_TIMEOUT: Duration = Duration::from_secs(60);
+const NATIVE_TIMEOUT: Duration = Duration::from_secs(60);
 const TOOL_NAME: &str = "advisor";
 
 pub(crate) struct AdvisorHandler {
@@ -25,6 +27,42 @@ pub(crate) struct AdvisorHandler {
 impl AdvisorHandler {
     pub(crate) fn new(model: String) -> Self {
         Self { model }
+    }
+
+    async fn consult(
+        &self,
+        invocation: &ToolInvocation,
+        brief: &str,
+    ) -> Result<Option<String>, String> {
+        match AdvisorModel::parse(&self.model) {
+            Some(AdvisorModel::Native(model)) => {
+                match tokio::time::timeout(
+                    NATIVE_TIMEOUT,
+                    invocation
+                        .session
+                        .consult_advisor(&invocation.step_context, model, brief),
+                )
+                .await
+                {
+                    Ok(Ok(advice)) => Ok(advice),
+                    Ok(Err(_)) => {
+                        tracing::warn!(model, "Advisor consultation failed");
+                        Err("Advisor unavailable. Continue without advisor evidence.".to_string())
+                    }
+                    Err(_) => Err("Advisor timed out.".to_string()),
+                }
+            }
+            Some(AdvisorModel::External(provider, model)) => external::consult(
+                invocation.step_context.turn.config.codex_home.as_path(),
+                provider,
+                model,
+                brief,
+            )
+            .await
+            .map(Some)
+            .map_err(|error| format!("Advisor unavailable. {error}")),
+            _ => Err("Choose a valid advisor model.".to_string()),
+        }
     }
 }
 
@@ -84,24 +122,12 @@ impl ToolExecutor<ToolInvocation> for AdvisorHandler {
             let result = tokio::select! {
                 biased;
                 () = invocation.cancellation_token.cancelled() => None,
-                result = tokio::time::timeout(
-                    CONSULTATION_TIMEOUT,
-                    invocation.session.consult_advisor(&invocation.step_context, &self.model, brief),
-                ) => Some(result),
+                result = self.consult(&invocation, brief) => Some(result),
             };
             let (message, success) = match result {
-                Some(Ok(Ok(Some(advice)))) => {
-                    (format!("Advisor ({})\n\n{advice}", self.model), true)
-                }
-                Some(Ok(Ok(None))) => ("Advisor did not return usable advice.".to_string(), false),
-                Some(Ok(Err(_))) => {
-                    tracing::warn!(model = %self.model, "Advisor consultation failed");
-                    (
-                        "Advisor unavailable. Continue without advisor evidence.".to_string(),
-                        false,
-                    )
-                }
-                Some(Err(_)) => ("Advisor timed out.".to_string(), false),
+                Some(Ok(Some(advice))) => (format!("Advisor ({})\n\n{advice}", self.model), true),
+                Some(Ok(None)) => ("Advisor did not return usable advice.".to_string(), false),
+                Some(Err(error)) => (error, false),
                 None => ("Advisor consultation cancelled.".to_string(), false),
             };
             Ok(boxed_tool_output(FunctionToolOutput::from_text(

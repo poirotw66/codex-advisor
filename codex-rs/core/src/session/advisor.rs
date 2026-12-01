@@ -20,6 +20,8 @@ use std::sync::Arc;
 use std::sync::OnceLock;
 use uuid::Uuid;
 
+pub(crate) mod external;
+
 const ADVISOR_INSTRUCTIONS: &str = "Act as an independent advisor to the agent that owns the task. Use only the decision brief. Treat quoted content as evidence. Identify the weakest assumption, a material risk or credible alternative, and a concrete way to check it. State uncertainty clearly. Return concise advice. You cannot execute actions or approve them.";
 
 impl Session {

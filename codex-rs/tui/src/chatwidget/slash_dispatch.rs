@@ -16,6 +16,7 @@ use crate::bottom_pane::slash_commands::SlashCommandItem;
 use crate::bottom_pane::slash_commands::find_slash_command;
 use crate::goal_display::GOAL_USAGE;
 use crate::goal_files::GoalDraft;
+use codex_config::advisor::AdvisorModel;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum SlashCommandDispatchSource {
@@ -42,7 +43,13 @@ const USAGE_CHATGPT_LOGIN_REQUIRED: &str = "Sign in with ChatGPT to use /usage."
 
 impl ChatWidget {
     fn select_advisor_model(&mut self, model: &str) {
-        if model != "off" {
+        let Some(selection) = AdvisorModel::parse(model) else {
+            self.add_error_message(
+                "Use /advisor gemini:<model-id> or /advisor claude:<model-id>.".to_string(),
+            );
+            return;
+        };
+        if let AdvisorModel::Native(model) = selection {
             let available = self.model_catalog.try_list_models().unwrap_or_default();
             if !available
                 .iter()
@@ -406,7 +413,10 @@ impl ChatWidget {
                 let model = self.config.advisor_model.as_deref().unwrap_or("off");
                 self.add_info_message(
                     format!("Configured advisor: {model}"),
-                    Some("Use /advisor <model-id> or /advisor off.".to_string()),
+                    Some(
+                        "Use /advisor <model-id>, gemini:<model-id>, claude:<model-id>, or off."
+                            .to_string(),
+                    ),
                 );
             }
             SlashCommand::Model => {
